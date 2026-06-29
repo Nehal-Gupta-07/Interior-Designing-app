@@ -1,0 +1,59 @@
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/out/
+.turbo
+
+# production
+/build
+
+# misc
+.DS_Store
+Thumbs.db
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env — secrets (set these in Railway dashboard, not in git)
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+.env*.local
+
+# env templates — safe to commit for setup docs
+!.env.example
+!.env.local.example
+
+# typescript
+*.tsbuildinfo
+
+# vercel / hosting local config
+.vercel
+
+# supabase local CLI
+supabase/.branches
+supabase/.temp
+
+# editors & tooling
+.idea/
+.vscode/
+*.swp
+*.swo

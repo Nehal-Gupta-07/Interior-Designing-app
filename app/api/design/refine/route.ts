@@ -1,16 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { buildRefinePrompt } from "@/lib/parse-response";
+import { buildRefineNotesPrompt } from "@/lib/prompts";
 import {
-  getGeminiClient,
-  IMAGE_MODEL,
-  imageEditConfig,
-} from "@/lib/gemini";
-import {
-  buildRefineContents,
-  mapRefineContentsToApi,
-  parseDesignResponse,
-} from "@/lib/parse-response";
+  editImage,
+  generateDesignNotes,
+} from "@/lib/openai-images";
+import { formatOpenAIError } from "@/lib/openai-errors";
 import type { RefineRequest, TextHistoryEntry } from "@/lib/types";
-import { formatGeminiError } from "@/lib/gemini-errors";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import {
@@ -31,9 +27,12 @@ function stripBase64Prefix(data: string): string {
 
 export async function POST(request: NextRequest) {
   try {
-    if (!process.env.GEMINI_API_KEY) {
+    if (!process.env.OPENAI_API_KEY) {
       return NextResponse.json(
-        { error: "GEMINI_API_KEY is not configured. Add it to .env.local" },
+        {
+          error:
+            "OPENAI_API_KEY is not configured. Add it to .env.local from platform.openai.com/api-keys",
+        },
         { status: 500 }
       );
     }
@@ -81,12 +80,6 @@ export async function POST(request: NextRequest) {
       const downloaded = await downloadDesignImage(row.storage_path as string);
       imageBase64 = downloaded.base64;
       mimeType = downloaded.mimeType;
-    } else if (body.currentImageBase64) {
-      imageBase64 = stripBase64Prefix(body.currentImageBase64);
-      if (imageBase64.length > MAX_BASE64_LENGTH) {
-        return NextResponse.json({ error: "Image is too large." }, { status: 400 });
-      }
-      mimeType = body.mimeType ?? "image/png";
     } else {
       return NextResponse.json(
         { error: "Provide projectId + iterationId or currentImageBase64." },
@@ -94,43 +87,47 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const ai = getGeminiClient();
     const followUp = body.followUp.trim();
-    const sourceImage = { mimeType, data: imageBase64 };
+    const sourceImageBase64 = imageBase64;
 
     async function runRefine(retry: boolean) {
-      return ai.models.generateContent({
-        model: IMAGE_MODEL,
-        contents: mapRefineContentsToApi(
-          buildRefineContents(followUp, textHistory, sourceImage, retry)
-        ),
-        config: imageEditConfig,
+      return editImage({
+        prompt: buildRefinePrompt(followUp, textHistory, retry),
+        images: [
+          {
+            base64: sourceImageBase64,
+            mimeType,
+            label: "current_design",
+          },
+        ],
       });
     }
 
-    let response = await runRefine(false);
-    let parsed = parseDesignResponse(response);
+    let result = await runRefine(false);
 
-    if (parsed.imageBase64 === imageBase64) {
+    if (result.imageBase64 === sourceImageBase64) {
       console.warn("Refine returned unchanged image, retrying with stronger prompt");
-      response = await runRefine(true);
-      parsed = parseDesignResponse(response);
+      result = await runRefine(true);
     }
+
     const assistantMessage =
-      parsed.designNotes ||
-      (parsed.imageBase64 === imageBase64
+      result.imageBase64 === sourceImageBase64
         ? "The model did not apply visible changes. Try a more specific instruction (e.g. \"paint the door navy blue\" or \"add a stainless steel gas stove on the left counter\")."
-        : "Design updated.");
+        : await generateDesignNotes({
+            prompt: buildRefineNotesPrompt(followUp),
+            imageBase64: result.imageBase64,
+            mimeType: result.mimeType,
+          });
 
     const updatedHistory: TextHistoryEntry[] = [
       ...textHistory,
-      { role: "user", text: body.followUp.trim() },
+      { role: "user", text: followUp },
       { role: "model", text: assistantMessage },
     ];
 
     const baseResponse = {
-      imageBase64: parsed.imageBase64,
-      mimeType: parsed.mimeType,
+      imageBase64: result.imageBase64,
+      mimeType: result.mimeType,
       assistantMessage,
       textHistory: updatedHistory,
     };
@@ -142,8 +139,8 @@ export async function POST(request: NextRequest) {
           label: "Refined design",
           designNotes: assistantMessage,
           textHistory: updatedHistory,
-          imageBase64: parsed.imageBase64,
-          mimeType: parsed.mimeType,
+          imageBase64: result.imageBase64,
+          mimeType: result.mimeType,
         });
 
         return NextResponse.json({
@@ -161,13 +158,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(baseResponse);
   } catch (error) {
     console.error("Refine error:", error);
-    const { message, isQuotaError } = formatGeminiError(error);
+    const { message, isBillingError } = formatOpenAIError(error);
     return NextResponse.json(
-      {
-        error: message,
-        billingRequired: isQuotaError && message.includes("free tier"),
-      },
-      { status: isQuotaError ? 429 : 500 }
+      { error: message, billingRequired: isBillingError },
+      { status: isBillingError ? 402 : 500 }
     );
   }
 }

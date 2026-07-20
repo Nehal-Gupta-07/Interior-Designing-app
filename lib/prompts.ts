@@ -19,7 +19,7 @@ Client brief: ${instructions}
 Requirements:
 - Preserve the room's basic layout, windows, and architectural features unless the brief says otherwise
 - Produce a single photorealistic interior design visualization
-- Also provide 3-4 bullet points of design rationale (furniture, colors, materials)
+- Keep the same overall camera angle as the primary reference when possible
 
 Apply the redesign now.`;
 }
@@ -40,7 +40,6 @@ Requirements:
 - Honor the layout and spatial relationships shown in the sketch
 - Fill in realistic materials, furniture, lighting, and finishes per the brief
 - If the sketch is partial or rough, infer sensible design choices for unseen areas without contradicting the drawing
-- Provide 3-4 bullet points explaining your design rationale
 
 Generate the photorealistic render now.`;
 }
@@ -54,7 +53,7 @@ export function buildDimensionsPrompt(
 
 Client brief: ${instructions}
 
-Show the room from a wide-angle perspective with natural lighting. Include 3-4 bullet points explaining your design choices.`;
+Show the room from a wide-angle perspective with natural lighting.`;
 }
 
 export function buildFollowUpPrompt(followUp: string): string {
@@ -64,13 +63,23 @@ Requirements:
 - Output a NEW image that clearly shows the requested change
 - Preserve the same camera angle, room layout, and photorealistic style unless the edit requires changing them
 - Do not return the original image unchanged
-- Briefly explain what you changed (2-3 sentences or bullet points)`;
+- Only change what the edit asks for; keep everything else the same`;
 }
 
 export function buildFollowUpRetryPrompt(followUp: string): string {
-  return `IMPORTANT: The previous attempt returned the same image. You MUST visibly modify the provided interior design render.
+  return `IMPORTANT: The previous attempt may not have applied a visible change. You MUST visibly modify the provided interior design render.
 
 Edit to apply: "${followUp}"
 
-The output image must look different from the input where this edit applies (e.g. new objects, moved appliances, different door color). Keep the same viewpoint and overall room unless the edit requires otherwise. Explain what you changed.`;
+The output image must look different from the input where this edit applies (e.g. new objects, moved appliances, different door color). Keep the same viewpoint and overall room unless the edit requires otherwise.`;
+}
+
+export function buildNotesPrompt(instructions: string, mode: string): string {
+  return `Based on this generated interior design (mode: ${mode}) and the client brief below, write 3-4 short bullet points explaining furniture, colors, materials, and layout choices.
+
+Client brief: ${instructions}`;
+}
+
+export function buildRefineNotesPrompt(followUp: string): string {
+  return `The client requested this edit: "${followUp}". Briefly explain (2-3 sentences or bullet points) what changed in this updated interior design render.`;
 }

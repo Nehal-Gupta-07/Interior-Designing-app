@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Interior Design AI",
   description:
-    "Upload a room photo, sketch, or dimensions and get AI-generated interior design ideas with Gemini.",
+    "Upload a room photo, sketch, or dimensions and get AI-generated interior design ideas with OpenAI.",
 };
 
 export default function RootLayout({

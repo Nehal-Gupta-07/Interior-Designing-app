@@ -2,23 +2,23 @@
 
 A Next.js app for interior designers and clients. Upload a room photo or enter dimensions, describe your design vision, and get AI-generated interior concepts with follow-up editing.
 
-Powered by **Google Gemini** (`gemini-2.5-flash-image`). Image generation requires a paid API tier (~$0.04 / ~₹4 per image).
+Powered by **OpenAI** (`gpt-image-1.5` + `gpt-4o-mini` for design notes). Requires a paid OpenAI account (~$0.03–0.04 / ~₹3–4 per image).
 
 ## Features
 
-- **Photo mode** — upload a room photo and get a redesigned visualization
+- **Photo mode** — upload 1–3 room photos; all angles are sent as references
 - **Dimensions mode** — enter room size and type for a generated render
 - **Design notes** — AI explains furniture, colors, and layout choices
-- **Follow-up chat** — request changes; each edit sends only the current image (~$0.04)
+- **Follow-up chat** — request changes; each edit sends the current image
 - **Past designs gallery** — all projects saved to Supabase (when configured)
 - **Iteration history** — browse and download every version of a design
 
 ## Setup
 
-### 1. Gemini API key
+### 1. OpenAI API key
 
-1. Go to [Google AI Studio](https://aistudio.google.com/apikey)
-2. Create an API key and **enable billing** (required for image generation)
+1. Go to [platform.openai.com/api-keys](https://platform.openai.com/api-keys)
+2. Create an API key and ensure [billing](https://platform.openai.com/settings/organization/billing) is set up
 
 ### 2. Supabase (saved history)
 
@@ -34,7 +34,7 @@ cp .env.local.example .env.local
 ```
 
 ```env
-GEMINI_API_KEY=...
+OPENAI_API_KEY=sk-...
 NEXT_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=...   # server only — never expose to browser
 ```
@@ -54,7 +54,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 1. Push repo to GitHub and connect to [Railway](https://railway.app)
 2. Add environment variables:
-   - `GEMINI_API_KEY`
+   - `OPENAI_API_KEY`
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `SUPABASE_SERVICE_ROLE_KEY`
 3. Railway auto-detects Next.js — deploy with `npm run build` / `npm start`
@@ -63,14 +63,15 @@ Open [http://localhost:3000](http://localhost:3000).
 
 | Item | Approx. cost |
 |------|----------------|
-| Gemini image (generate or edit) | ~$0.04 (~₹4 at ₹94/$) |
+| OpenAI image (generate or edit, medium) | ~$0.03–0.04 (~₹3–4) |
+| Design notes (`gpt-4o-mini`) | ~$0.001 |
 | Supabase free tier | $0 to start |
 | Railway | ~$5+/month |
 
 ## Tech stack
 
 - Next.js 15 · TypeScript · Tailwind · shadcn/ui
-- Google Gemini (`gemini-2.5-flash-image`)
+- OpenAI (`gpt-image-1.5`, `gpt-4o-mini`)
 - Supabase Postgres + Storage (single user, service role on server)
 - Railway hosting
 
@@ -78,10 +79,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ```
 app/api/design/generate   # Create project + first image
-app/api/design/refine       # Edit current image, save new iteration
-app/api/projects            # List saved designs
-app/api/projects/[id]       # Load a saved design
-components/project-gallery  # Past designs UI
-lib/supabase/               # DB + storage helpers
-supabase/schema.sql         # Run once in Supabase SQL editor
+app/api/design/refine     # Follow-up image edits
+lib/openai-images.ts      # OpenAI Images + notes helpers
+lib/prompts.ts            # Interior design prompts
 ```

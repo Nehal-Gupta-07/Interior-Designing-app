@@ -13,7 +13,7 @@ import {
   loadSession,
   saveSession,
 } from "@/lib/session";
-import { BILLING_SETUP_URL } from "@/lib/gemini-errors";
+import { BILLING_URL } from "@/lib/openai-errors";
 import type {
   DesignIteration,
   GenerateResponse,
@@ -212,7 +212,7 @@ export default function HomePage() {
                 Interior Design AI
               </h1>
               <p className="text-xs text-muted-foreground">
-                Designs saved to Supabase when configured · ~₹4/image via Gemini
+                Designs saved to Supabase when configured · ~₹3–4/image via OpenAI
               </p>
             </div>
           </div>
@@ -232,12 +232,12 @@ export default function HomePage() {
             {showBillingLink && (
               <p className="mt-2">
                 <a
-                  href={BILLING_SETUP_URL}
+                  href={BILLING_URL}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="font-medium underline underline-offset-2"
                 >
-                  Enable billing in Google AI Studio
+                  Check OpenAI billing
                 </a>
               </p>
             )}
@@ -299,7 +299,7 @@ export default function HomePage() {
       </main>
 
       <footer className="border-t py-6 text-center text-xs text-muted-foreground">
-        Powered by Google Gemini · Deploy on Railway · Storage on Supabase
+        Powered by OpenAI · Deploy on Railway · Storage on Supabase
       </footer>
     </div>
   );

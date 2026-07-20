@@ -1,20 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   buildDimensionsPrompt,
+  buildNotesPrompt,
   buildPhotoPrompt,
   buildSketchPrompt,
 } from "@/lib/prompts";
 import {
-  getGeminiClient,
-  IMAGE_MODEL,
-  imageGenerationConfig,
-} from "@/lib/gemini";
-import {
-  buildUserParts,
-  parseDesignResponse,
-} from "@/lib/parse-response";
+  editImage,
+  generateDesignNotes,
+  generateImage,
+} from "@/lib/openai-images";
+import { formatOpenAIError } from "@/lib/openai-errors";
 import type { GenerateRequest } from "@/lib/types";
-import { formatGeminiError } from "@/lib/gemini-errors";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createProjectWithIteration } from "@/lib/supabase/projects";
 
@@ -38,9 +35,12 @@ function validateImageSize(data: string, label: string): string | null {
 
 export async function POST(request: NextRequest) {
   try {
-    if (!process.env.GEMINI_API_KEY) {
+    if (!process.env.OPENAI_API_KEY) {
       return NextResponse.json(
-        { error: "GEMINI_API_KEY is not configured. Add it to .env.local" },
+        {
+          error:
+            "OPENAI_API_KEY is not configured. Add it to .env.local from platform.openai.com/api-keys",
+        },
         { status: 500 }
       );
     }
@@ -107,67 +107,59 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const ai = getGeminiClient();
-    const prompt =
-      body.mode === "photo"
-        ? buildPhotoPrompt(
-            body.instructions.trim(),
-            body.photos?.length ?? 1
-          )
-        : body.mode === "sketch"
-          ? buildSketchPrompt(body.instructions.trim())
-          : buildDimensionsPrompt(body.dimensions!, body.instructions.trim());
+    const instructions = body.instructions.trim();
+    let imageBase64: string;
+    let mimeType: string;
 
-    const userParts =
-      body.mode === "photo"
-        ? buildUserParts(
-            prompt,
-            body.photos!.map((photo) => ({
-              mimeType: photo.mimeType ?? "image/jpeg",
-              data: stripBase64Prefix(photo.base64),
-              label: photo.label,
-            }))
-          )
-        : body.mode === "sketch"
-          ? buildUserParts(prompt, [
-              {
-                mimeType: body.mimeType ?? "image/jpeg",
-                data: stripBase64Prefix(body.photoBase64!),
-              },
-            ])
-          : buildUserParts(prompt);
+    if (body.mode === "dimensions") {
+      const prompt = buildDimensionsPrompt(body.dimensions!, instructions);
+      const result = await generateImage(prompt);
+      imageBase64 = result.imageBase64;
+      mimeType = result.mimeType;
+    } else if (body.mode === "photo") {
+      const photos = body.photos!;
+      const prompt = buildPhotoPrompt(instructions, photos.length);
+      const result = await editImage({
+        prompt,
+        images: photos.map((photo, i) => ({
+          base64: stripBase64Prefix(photo.base64),
+          mimeType: photo.mimeType ?? "image/jpeg",
+          label: photo.label || `photo_${i + 1}`,
+        })),
+      });
+      imageBase64 = result.imageBase64;
+      mimeType = result.mimeType;
+    } else {
+      const prompt = buildSketchPrompt(instructions);
+      const result = await editImage({
+        prompt,
+        images: [
+          {
+            base64: stripBase64Prefix(body.photoBase64!),
+            mimeType: body.mimeType ?? "image/jpeg",
+            label: "sketch",
+          },
+        ],
+      });
+      imageBase64 = result.imageBase64;
+      mimeType = result.mimeType;
+    }
 
-    const response = await ai.models.generateContent({
-      model: IMAGE_MODEL,
-      contents: [
-        {
-          role: "user",
-          parts: userParts.map((part) => {
-            if (part.inlineData) {
-              return {
-                inlineData: {
-                  mimeType: part.inlineData.mimeType,
-                  data: part.inlineData.data,
-                },
-              };
-            }
-            return { text: part.text ?? "" };
-          }),
-        },
-      ],
-      config: imageGenerationConfig,
+    const designNotes = await generateDesignNotes({
+      prompt: buildNotesPrompt(instructions, body.mode),
+      imageBase64,
+      mimeType,
     });
 
-    const parsed = parseDesignResponse(response);
     const textHistory = [
-      { role: "user" as const, text: body.instructions.trim() },
-      { role: "model" as const, text: parsed.designNotes },
+      { role: "user" as const, text: instructions },
+      { role: "model" as const, text: designNotes },
     ];
 
     const baseResponse = {
-      imageBase64: parsed.imageBase64,
-      mimeType: parsed.mimeType,
-      designNotes: parsed.designNotes,
+      imageBase64,
+      mimeType,
+      designNotes,
       textHistory,
     };
 
@@ -175,12 +167,12 @@ export async function POST(request: NextRequest) {
       try {
         const { project, iteration } = await createProjectWithIteration({
           mode: body.mode,
-          instructions: body.instructions.trim(),
+          instructions,
           dimensions: body.dimensions,
-          designNotes: parsed.designNotes,
+          designNotes,
           textHistory,
-          imageBase64: parsed.imageBase64,
-          mimeType: parsed.mimeType,
+          imageBase64,
+          mimeType,
         });
 
         return NextResponse.json({
@@ -191,7 +183,6 @@ export async function POST(request: NextRequest) {
         });
       } catch (dbError) {
         console.error("Supabase save error:", dbError);
-        // Still return the generated design if DB save fails
         return NextResponse.json(baseResponse);
       }
     }
@@ -199,10 +190,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(baseResponse);
   } catch (error) {
     console.error("Generate error:", error);
-    const { message, isQuotaError } = formatGeminiError(error);
+    const { message, isBillingError } = formatOpenAIError(error);
     return NextResponse.json(
-      { error: message, billingRequired: isQuotaError && message.includes("free tier") },
-      { status: isQuotaError ? 429 : 500 }
+      { error: message, billingRequired: isBillingError },
+      { status: isBillingError ? 402 : 500 }
     );
   }
 }
